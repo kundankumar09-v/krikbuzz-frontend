@@ -35,7 +35,12 @@ export default function Scoreboard({ matchId, recentBalls = [] }) {
 
     fetchScorecard()
     const timer = setInterval(fetchScorecard, 3000)
-    return () => clearInterval(timer)
+    const handleBall = () => fetchScorecard()
+    window.addEventListener('krikbuzz-ball', handleBall)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('krikbuzz-ball', handleBall)
+    }
   }, [matchId])
 
   if (loading) {

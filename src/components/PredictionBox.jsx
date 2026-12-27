@@ -3,9 +3,9 @@ import api from '../services/api'
 import { toast } from 'react-hot-toast'
 
 const BUCKETS = [
-  { value: '0-5', label: '0–5', sub: 'runs' },
-  { value: '6-10', label: '6–10', sub: 'runs' },
-  { value: '11+', label: '11+', sub: 'runs' },
+  { value: '0-5', label: '0–5', sub: 'Low' },
+  { value: '6-10', label: '6–10', sub: 'Steady' },
+  { value: '11+', label: '11+', sub: 'Big Over' },
 ]
 
 export default function PredictionBox({ matchId, user }) {
@@ -13,7 +13,7 @@ export default function PredictionBox({ matchId, user }) {
   const [error, setError] = useState('')
   const [myPrediction, setMyPrediction] = useState(null)
   const [overLocked, setOverLocked] = useState(false)
-  const [target, setTarget] = useState({ innings: 1, over: 1, available: true })
+  const [target, setTarget] = useState({ innings: 1, over: 1 })
 
   const fetchPredictionState = useCallback(async () => {
     if (!user?.id) return
@@ -26,29 +26,13 @@ export default function PredictionBox({ matchId, user }) {
       const match = matchRes.data
       const innings = scorecard.currentInnings || 1
       const over = scorecard.currentOver || 1
+      setTarget({ innings, over })
+
       const lockedOvers = match?.lockedOvers || []
-      let predictionTarget = { innings, over, available: true }
-      if (lockedOvers.includes(`${innings}-${over}`)) {
-        predictionTarget = null
-        for (let candidateInnings = innings; candidateInnings <= 2 && !predictionTarget; candidateInnings += 1) {
-          const firstOver = candidateInnings === innings ? over + 1 : 1
-          for (let candidateOver = firstOver; candidateOver <= 20; candidateOver += 1) {
-            if (!lockedOvers.includes(`${candidateInnings}-${candidateOver}`)) {
-              predictionTarget = { innings: candidateInnings, over: candidateOver, available: true }
-              break
-            }
-          }
-        }
-      }
-      setTarget(predictionTarget || { innings, over, available: false })
-      setOverLocked(!predictionTarget)
-      if (!predictionTarget) {
-        setMyPrediction(null)
-        return
-      }
+      setOverLocked(lockedOvers.includes(`${innings}-${over}`))
 
       const predRes = await api.get(`/matches/${matchId}/predictions`, {
-        params: { innings: predictionTarget.innings, over: predictionTarget.over },
+        params: { innings, over },
       })
       const list = Array.isArray(predRes.data) ? predRes.data : []
       setMyPrediction(list[0] || null)
@@ -65,8 +49,13 @@ export default function PredictionBox({ matchId, user }) {
 
   useEffect(() => {
     const handleScored = () => fetchPredictionState()
+    const handleBall = () => fetchPredictionState()
     window.addEventListener('krikbuzz-prediction-scored', handleScored)
-    return () => window.removeEventListener('krikbuzz-prediction-scored', handleScored)
+    window.addEventListener('krikbuzz-ball', handleBall)
+    return () => {
+      window.removeEventListener('krikbuzz-prediction-scored', handleScored)
+      window.removeEventListener('krikbuzz-ball', handleBall)
+    }
   }, [fetchPredictionState])
 
   const submitPrediction = async (bucket) => {
@@ -74,7 +63,7 @@ export default function PredictionBox({ matchId, user }) {
       toast.error('Please log in to predict')
       return
     }
-    if (overLocked || !target.available) {
+    if (overLocked) {
       toast.error('Predictions are locked for this over')
       return
     }
@@ -116,10 +105,6 @@ export default function PredictionBox({ matchId, user }) {
         </div>
       )}
 
-      <p className="mb-3 text-xs leading-relaxed text-white/55">
-        Predict the total runs in this over, including extras. Exact range earns 10 points; a neighboring range earns 3.
-      </p>
-
       <div className="grid grid-cols-3 gap-2">
         {BUCKETS.map((b) => {
           const isSelected = myPrediction?.bucket === b.value
@@ -129,12 +114,11 @@ export default function PredictionBox({ matchId, user }) {
               type="button"
               aria-label={`Predict ${b.label} runs for over ${target.over}`}
               onClick={() => submitPrediction(b.value)}
-              disabled={loading || overLocked || !target.available || !!myPrediction}
-              className={`rounded-xl py-3 px-2 border text-center transition-all duration-150 ${
-                isSelected
+              disabled={loading || overLocked || !!myPrediction}
+              className={`rounded-xl py-3 px-2 border text-center transition-all duration-150 ${isSelected
                   ? 'bg-emerald-500 border-emerald-300 text-emerald-950 shadow-md shadow-emerald-950/40'
                   : 'bg-black/25 border-white/15 text-white hover:border-emerald-400/60 hover:bg-emerald-500/10 disabled:opacity-45 disabled:cursor-not-allowed'
-              }`}
+                }`}
             >
               <div className="text-sm font-extrabold leading-tight">{b.label}</div>
               <div className={`text-[10px] mt-0.5 ${isSelected ? 'text-emerald-950/75 font-semibold' : 'text-white/45'}`}>
@@ -145,16 +129,7 @@ export default function PredictionBox({ matchId, user }) {
         })}
       </div>
 
-      <div className="mt-4 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-white/60">
-        <span className="text-white/55">One prediction per over</span>
-        <span className="text-emerald-400 font-semibold">Exact: 10 pts</span>
-      </div>
-
-      {!target.available ? (
-        <p className="mt-3 text-xs text-white/55 text-center">
-          No unlocked over is available for predictions.
-        </p>
-      ) : myPrediction ? (
+      {myPrediction ? (
         <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
           <span className="text-emerald-300 font-semibold">
             ✓ Locked: {myPrediction.bucket} runs
@@ -169,9 +144,18 @@ export default function PredictionBox({ matchId, user }) {
         </p>
       ) : (
         <p className="mt-3 text-[11px] text-white/45 text-center">
-          Runs scored by both batters and extras count toward the over total.
+          Exact bucket: <span className="text-emerald-300 font-medium">10 pts</span> • Adjacent: <span className="text-emerald-300 font-medium">3 pts</span>
         </p>
       )}
+
+      {/* Prediction Streak / Bonus Hint */}
+      <div className="mt-4 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-white/60">
+        <span className="flex items-center gap-1.5 text-amber-400/90 font-medium">
+          <span className="inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+          Streak Bonus: +5 pts for 3 correct overs!
+        </span>
+        <span className="text-emerald-400 font-semibold">Exact: 10 pts</span>
+      </div>
     </div>
   )
 }

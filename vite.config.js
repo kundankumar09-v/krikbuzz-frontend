@@ -19,12 +19,21 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
+        onError: (err, req, res) => {
+          if (res && typeof res.writeHead === 'function' && !res.headersSent) {
+            res.writeHead(503, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: 'Backend service unavailable' }))
+          }
+        },
       },
       '/ws': {
         target: 'http://127.0.0.1:8080',
         ws: true,
         changeOrigin: true,
         secure: false,
+        onError: (err, req, res) => {
+          // Handled without throwing unhandled exceptions
+        },
       },
     },
     hmr: { overlay: false },
@@ -43,3 +52,5 @@ export default defineConfig({
     },
   },
 })
+
+
